@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -33,3 +33,14 @@ jobs:
           path: release/Epic Music Setup.exe
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Epic Music v1.0.0
+          body: Windows installer for Epic Music.
+          files: release/Epic Music Setup.exe
+          overwrite_files: true
+          make_latest: true
+          fail_on_unmatched_files: true
