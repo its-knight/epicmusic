@@ -1,0 +1,45 @@
+{
+  "appId": "com.epicmusic.player",
+  "productName": "Epic Music",
+  "copyright": "Copyright © 2026 Epic Music",
+  "extraMetadata": {
+    "main": "electron/main.cjs"
+  },
+  "directories": {
+    "output": "release",
+    "buildResources": "electron/assets"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "!dist/assets/aistudio/**/*",
+    "!dist/src/assets/fonts/**/*"
+  ],
+  "win": {
+    "icon": "electron/assets/icon.ico",
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "installerIcon": "electron/assets/icon.ico",
+    "uninstallerIcon": "electron/assets/icon.ico",
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Epic Music",
+    "artifactName": "Epic-Music-${version}-Setup.exe"
+  },
+  "portable": {
+    "artifactName": "Epic-Music-${version}-Portable.exe"
+  }
+}
