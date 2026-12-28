@@ -1,6 +1,0 @@
-{
-  "name": "Epic Music",
-  "description": "Offline desktop-style music player with folder scanning, 5-band Web Audio equalizer, live visualizer, custom playlists, and bilingual Persian/English layout.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
