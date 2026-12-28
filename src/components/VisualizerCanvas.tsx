@@ -114,8 +114,10 @@ export const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
           gradient.addColorStop(0.55, vizMid);
           gradient.addColorStop(1, vizBottom);
         } else {
-          gradient.addColorStop(0, 'rgba(180, 190, 205, 0.38)');
-          gradient.addColorStop(1, 'rgba(180, 190, 205, 0.12)');
+          const idleTop = styles.getPropertyValue('--viz-idle-top').trim() || 'rgba(180, 190, 205, 0.38)';
+          const idleBot = styles.getPropertyValue('--viz-idle-bottom').trim() || 'rgba(180, 190, 205, 0.12)';
+          gradient.addColorStop(0, idleTop);
+          gradient.addColorStop(1, idleBot);
         }
 
         ctx.fillStyle = gradient;

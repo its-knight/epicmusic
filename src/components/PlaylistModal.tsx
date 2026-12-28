@@ -171,7 +171,7 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
                     if (error) setError(null);
                   }}
                   placeholder={t.playlistNamePlaceholder}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/35 border border-[var(--border-strong)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-strong)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
                 />
               </div>
 

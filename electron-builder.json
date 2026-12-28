@@ -20,15 +20,11 @@
     "target": [
       {
         "target": "nsis",
-        "arch": [
-          "x64"
-        ]
+        "arch": ["x64"]
       },
       {
         "target": "portable",
-        "arch": [
-          "x64"
-        ]
+        "arch": ["x64"]
       }
     ]
   },
@@ -41,7 +37,7 @@
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "Epic Music",
-    "artifactName": "Epic Music Setup.exe"
+    "artifactName": "Epic-Music-${version}-Setup.exe"
   },
   "portable": {
     "artifactName": "Epic-Music-${version}-Portable.exe"

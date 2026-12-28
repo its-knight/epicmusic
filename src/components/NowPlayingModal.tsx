@@ -133,8 +133,7 @@ export const NowPlayingModal: React.FC<NowPlayingModalProps> = ({
       aria-modal="true"
       aria-label={t.nowPlaying}
       style={{
-        background:
-          'linear-gradient(155deg, rgba(6, 9, 16, 0.92) 0%, var(--bg-elevated) 55%, rgba(6, 9, 16, 0.95) 100%)',
+        background: 'linear-gradient(155deg, var(--bg-modal) 0%, var(--bg-elevated) 55%, var(--bg-modal) 100%)',
       }}
     >
       {/* Hidden lyric file loader */}
@@ -368,7 +367,7 @@ export const NowPlayingModal: React.FC<NowPlayingModalProps> = ({
                   placeholder={t.lyricsPlaceholder}
                   dir="auto"
                   aria-label={t.lyrics}
-                  className="flex-1 w-full rounded-xl bg-black/30 border border-[var(--border-strong)] p-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] resize-none focus:outline-none focus:border-[var(--accent)] leading-relaxed"
+                  className="flex-1 w-full rounded-xl bg-[var(--bg-input)] border border-[var(--border-strong)] p-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] resize-none focus:outline-none focus:border-[var(--accent)] leading-relaxed"
                 />
                 <div className="flex items-center justify-between gap-2 shrink-0">
                   {manualLyricText !== undefined ? (

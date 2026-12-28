@@ -223,6 +223,7 @@ export const TrackList: React.FC<TrackListProps> = ({
         {tracks.map((track, idx) => {
           const isCurrent = track.id === currentTrackId;
           const isRowPlaying = isCurrent && isPlaying;
+          const isUnavailable = track.available === false;
           const isFavorite = favoriteKeys.has(track.key);
           const menuOpen = openMenuTrackId === track.id;
 
@@ -233,8 +234,9 @@ export const TrackList: React.FC<TrackListProps> = ({
                 isCurrent
                   ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] my-0.5'
                   : 'border border-transparent hover:bg-[var(--bg-hover)]'
-              }`}
+              } ${isUnavailable ? 'opacity-55' : ''}`}
               data-current={isCurrent ? 'true' : 'false'}
+              data-unavailable={isUnavailable ? 'true' : 'false'}
             >
               {/* Index / play indicator (desktop) */}
               <div className="hidden sm:flex items-center justify-center">
@@ -269,12 +271,19 @@ export const TrackList: React.FC<TrackListProps> = ({
               >
                 <Artwork seed={track.key} coverUrl={track.coverUrl} alt={track.title} size="sm" />
                 <div className="min-w-0 flex-1 text-start">
-                  <div
-                    className={`text-sm font-medium truncate ${
-                      isCurrent ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <bdi>{track.title}</bdi>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`text-sm font-medium truncate ${
+                        isCurrent ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <bdi>{track.title}</bdi>
+                    </span>
+                    {isUnavailable && (
+                      <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--danger-soft)] text-[var(--danger)]">
+                        {t.unavailableBadge}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] truncate mt-0.5">
                     <bdi className="truncate">{track.artist}</bdi>

@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { EqPresetId, PlayerPrefs, Playlist, SidebarView, ThemeId, Track } from './types/music';
+import type {
+  CachedTrackSnapshot,
+  EqPresetId,
+  PlayerPrefs,
+  Playlist,
+  SidebarView,
+  ThemeId,
+  Track,
+} from './types/music';
 import {
   addTrackToPlaylist,
   clampGain,
@@ -18,10 +26,14 @@ import {
   loadManualLyrics,
   loadPlaylists,
   loadPrefs,
+  loadTrackSnapshots,
   saveFavorites,
   saveManualLyrics,
   savePlaylists,
   savePrefs,
+  saveTrackSnapshots,
+  snapshotToUnavailableTrack,
+  trackToSnapshot,
 } from './utils/storage';
 import {
   dataTransferToTracks,
@@ -30,11 +42,18 @@ import {
   revokeTrackUrls,
   supportsDirectoryPicker,
 } from './utils/fileScanner';
+import {
+  desktopRecordToTrack,
+  hydrateDesktopTracksMetadata,
+  isElectronDesktop,
+} from './utils/desktopLibrary';
 import { audioEngine } from './utils/audioEngine';
 import { generateSampleTracks } from './utils/sampleAudio';
 import { getCoverPreset } from './utils/playlistCovers';
 import { DICT } from './utils/i18n';
 import { ThemeBackground } from './components/ThemeBackground';
+import { ThemeSwitcherMenu } from './components/ThemeSwitcherMenu';
+import { SplashScreen } from './components/SplashScreen';
 import { Sidebar } from './components/Sidebar';
 import { TrackList } from './components/TrackList';
 import { EqualizerPanel } from './components/EqualizerPanel';
@@ -51,19 +70,20 @@ import {
   IconFolder,
   IconHeart,
   IconMenu,
-  IconPalette,
   IconPlaylist,
   IconSearch,
   IconSliders,
 } from './components/Icons';
-
-const THEME_OPTIONS: ThemeId[] = ['liquid-glass', 'matrix', 'cyberpunk'];
 
 export default function App() {
   const [prefs, setPrefs] = useState<PlayerPrefs>(() => loadPrefs());
   const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists());
   const [favoriteKeyList, setFavoriteKeyList] = useState<string[]>(() => loadFavorites());
   const [manualLyrics, setManualLyrics] = useState<Record<string, string>>(() => loadManualLyrics());
+  const [trackSnapshots, setTrackSnapshots] = useState<Record<string, CachedTrackSnapshot>>(() =>
+    loadTrackSnapshots()
+  );
+  const [savedFolders, setSavedFolders] = useState<string[]>([]);
   const [libraryTracks, setLibraryTracks] = useState<Track[]>([]);
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [activeView, setActiveView] = useState<SidebarView>({ kind: 'library' });
@@ -80,25 +100,65 @@ export default function App() {
   const [mobileEqOpen, setMobileEqOpen] = useState(false);
   const [modalState, setModalState] = useState<PlaylistModalState | null>(null);
   const [pendingTrackForNewPlaylist, setPendingTrackForNewPlaylist] = useState<Track | null>(null);
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'info' | 'error' } | null>(null);
+
+  // Splash Screen lifecycle state
+  const [splashVisible, setSplashVisible] = useState(true);
+  const [splashExiting, setSplashExiting] = useState(false);
+  const [splashProgress, setSplashProgress] = useState(15);
+  const [splashStatusKey, setSplashStatusKey] = useState<
+    'splashLoadingPrefs' | 'splashScanning' | 'splashRestoring' | 'splashReady'
+  >('splashLoadingPrefs');
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const filesInputRef = useRef<HTMLInputElement | null>(null);
-  const themeMenuRef = useRef<HTMLDivElement | null>(null);
   const libraryRef = useRef<Track[]>([]);
+  const hydrationCancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
   const toastTimerRef = useRef<number | null>(null);
+  const prevThemeRef = useRef<ThemeId>(prefs.theme);
 
   const t = DICT[prefs.language];
 
-  // Sync language, direction, and active theme on document root
+  // Sync language, direction, active theme, and performance toggles on document root
   useEffect(() => {
-    document.documentElement.lang = prefs.language;
-    document.documentElement.dir = prefs.language === 'fa' ? 'rtl' : 'ltr';
-    document.documentElement.setAttribute('data-theme', prefs.theme);
-  }, [prefs.language, prefs.theme]);
+    const root = document.documentElement;
+    const themeChanged = prevThemeRef.current !== prefs.theme;
+    prevThemeRef.current = prefs.theme;
 
-  // Persist prefs, playlists, favorites, and manual lyrics locally
+    root.lang = prefs.language;
+    root.dir = prefs.language === 'fa' ? 'rtl' : 'ltr';
+
+    let rafA = 0;
+    let rafB = 0;
+    let fallbackTimer = 0;
+    if (themeChanged) {
+      root.setAttribute('data-theme-switching', 'true');
+    }
+
+    root.setAttribute('data-theme', prefs.theme);
+    root.setAttribute('data-motion', prefs.motionEnabled ? 'on' : 'off');
+    root.setAttribute('data-blur', prefs.blurEnabled ? 'on' : 'off');
+
+    if (themeChanged) {
+      // Force synchronous style flush so CSS custom properties snap instantaneously
+      void root.offsetHeight;
+      const clear = () => {
+        root.removeAttribute('data-theme-switching');
+      };
+      rafA = window.requestAnimationFrame(() => {
+        rafB = window.requestAnimationFrame(clear);
+      });
+      fallbackTimer = window.setTimeout(clear, 80);
+    }
+
+    return () => {
+      if (rafA) window.cancelAnimationFrame(rafA);
+      if (rafB) window.cancelAnimationFrame(rafB);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
+    };
+  }, [prefs.language, prefs.theme, prefs.motionEnabled, prefs.blurEnabled]);
+
+  // Persist prefs, playlists, favorites, manual lyrics, and browser metadata snapshots locally
   useEffect(() => {
     savePrefs(prefs);
     audioEngine.setVolume(prefs.volume, prefs.muted);
@@ -118,30 +178,129 @@ export default function App() {
   }, [manualLyrics]);
 
   useEffect(() => {
+    saveTrackSnapshots(trackSnapshots);
+  }, [trackSnapshots]);
+
+  useEffect(() => {
     libraryRef.current = libraryTracks;
   }, [libraryTracks]);
 
-  // Close theme dropdown on outside click / Esc
+  const applyDesktopMetadataPatches = useCallback((patches: Map<string, Partial<Track>>) => {
+    setLibraryTracks((prev) =>
+      prev.map((tr) => {
+        const patch = patches.get(tr.key);
+        return patch ? { ...tr, ...patch } : tr;
+      })
+    );
+    setTrackSnapshots((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [key, patch] of patches.entries()) {
+        const existing = next[key];
+        if (existing) {
+          next[key] = {
+            ...existing,
+            title: patch.title ?? existing.title,
+            artist: patch.artist ?? existing.artist,
+            album: patch.album ?? existing.album,
+          };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const recordSnapshotsForTracks = useCallback((tracks: Track[]) => {
+    if (tracks.length === 0) return;
+    setTrackSnapshots((prev) => {
+      const next = { ...prev };
+      for (const tr of tracks) {
+        if (!tr.isSample) {
+          next[tr.key] = trackToSnapshot(tr);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  // Async startup splash + saved folder rescan hydration (with min display time + safety timeout)
   useEffect(() => {
-    if (!themeMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
-        setThemeMenuOpen(false);
+    let active = true;
+    const startedAt = Date.now();
+    const MIN_SPLASH_MS = 950;
+    const SAFETY_TIMEOUT_MS = 6500;
+    let exited = false;
+    let exitTimer: number | null = null;
+    let unmountTimer: number | null = null;
+
+    const finishSplash = () => {
+      if (!active || exited) return;
+      exited = true;
+      setSplashStatusKey('splashReady');
+      setSplashProgress(100);
+      const elapsed = Date.now() - startedAt;
+      const wait = Math.max(0, MIN_SPLASH_MS - elapsed);
+      exitTimer = window.setTimeout(() => {
+        if (!active) return;
+        setSplashExiting(true);
+        unmountTimer = window.setTimeout(() => {
+          if (active) setSplashVisible(false);
+        }, 400);
+      }, wait);
+    };
+
+    const safetyTimer = window.setTimeout(finishSplash, SAFETY_TIMEOUT_MS);
+
+    const bootstrap = async () => {
+      try {
+        setSplashStatusKey('splashScanning');
+        setSplashProgress(35);
+
+        if (isElectronDesktop() && window.epicDesktop) {
+          const scan = await window.epicDesktop.loadLibrary();
+          if (!active) return;
+          setSplashStatusKey('splashRestoring');
+          setSplashProgress(78);
+          setSavedFolders(scan.folders || []);
+          const tracks = (scan.tracks || []).map(desktopRecordToTrack);
+          setLibraryTracks(tracks);
+          setQueueIds(tracks.filter((tr) => tr.available !== false).map((tr) => tr.id));
+          recordSnapshotsForTracks(tracks);
+
+          // Hydrate newly discovered ID3/FLAC/M4A artwork & tags asynchronously in the background
+          hydrationCancelRef.current.cancelled = true;
+          const token = { cancelled: false };
+          hydrationCancelRef.current = token;
+          void hydrateDesktopTracksMetadata(tracks, applyDesktopMetadataPatches, token);
+        } else {
+          // Safe browser fallback: pause briefly while letting preferences hydrate
+          await new Promise((r) => window.setTimeout(r, 120));
+          if (!active) return;
+          setSplashStatusKey('splashRestoring');
+          setSplashProgress(75);
+        }
+      } catch {
+        // Keep app usable even if a saved folder is disconnected or unreadable
+      } finally {
+        finishSplash();
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setThemeMenuOpen(false);
-    };
-    window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
+
+    void bootstrap();
+
     return () => {
-      window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+      active = false;
+      hydrationCancelRef.current.cancelled = true;
+      window.clearTimeout(safetyTimer);
+      if (exitTimer) window.clearTimeout(exitTimer);
+      if (unmountTimer) window.clearTimeout(unmountTimer);
     };
-  }, [themeMenuOpen]);
+  }, [applyDesktopMetadataPatches, recordSnapshotsForTracks]);
 
   useEffect(() => {
     return () => {
+      hydrationCancelRef.current.cancelled = true;
       revokeTrackUrls(libraryRef.current);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
@@ -191,7 +350,8 @@ export default function App() {
 
   const { viewTracks, missingCount } = useMemo(() => {
     if (activeView.kind === 'library') {
-      return { viewTracks: libraryTracks, missingCount: 0 };
+      const missing = libraryTracks.filter((tr) => tr.available === false).length;
+      return { viewTracks: libraryTracks, missingCount: missing };
     }
     if (activeView.kind === 'queue') {
       return { viewTracks: queueTracks, missingCount: 0 };
@@ -201,8 +361,15 @@ export default function App() {
       let missing = 0;
       for (const key of favoriteKeyList) {
         const match = trackByKey.get(key);
-        if (match) resolved.push(match);
-        else missing += 1;
+        if (match) {
+          resolved.push(match);
+          if (match.available === false) missing += 1;
+        } else if (trackSnapshots[key]) {
+          resolved.push(snapshotToUnavailableTrack(trackSnapshots[key]));
+          missing += 1;
+        } else {
+          missing += 1;
+        }
       }
       return { viewTracks: resolved, missingCount: missing };
     }
@@ -213,11 +380,18 @@ export default function App() {
     let missing = 0;
     for (const key of activePlaylist.trackKeys) {
       const match = trackByKey.get(key);
-      if (match) resolved.push(match);
-      else missing += 1;
+      if (match) {
+        resolved.push(match);
+        if (match.available === false) missing += 1;
+      } else if (trackSnapshots[key]) {
+        resolved.push(snapshotToUnavailableTrack(trackSnapshots[key]));
+        missing += 1;
+      } else {
+        missing += 1;
+      }
     }
     return { viewTracks: resolved, missingCount: missing };
-  }, [activeView, libraryTracks, queueTracks, favoriteKeyList, activePlaylist, trackByKey]);
+  }, [activeView, libraryTracks, queueTracks, favoriteKeyList, activePlaylist, trackByKey, trackSnapshots]);
 
   const displayedTracks = useMemo(
     () => filterTracks(viewTracks, searchQuery),
@@ -226,6 +400,10 @@ export default function App() {
 
   const playTrackDirect = useCallback(
     async (track: Track) => {
+      if (track.available === false || !track.url) {
+        showToast(t.toast.trackUnavailable, 'error');
+        return;
+      }
       setCurrentTrackId(track.id);
       setCurrentTime(0);
       setDuration(track.duration || 0);
@@ -237,7 +415,7 @@ export default function App() {
         showToast(t.toast.playbackError, 'error');
       }
     },
-    [showToast, t.toast.playbackError]
+    [showToast, t.toast.playbackError, t.toast.trackUnavailable]
   );
 
   const handlePlayFromView = useCallback(
@@ -266,7 +444,8 @@ export default function App() {
 
   const handleNext = useCallback(
     (fromTrackEnd = false) => {
-      const activeQueue = queueTracks.length > 0 ? queueTracks : libraryTracks;
+      const all = queueTracks.length > 0 ? queueTracks : libraryTracks;
+      const activeQueue = all.filter((tr) => tr.available !== false);
       if (activeQueue.length === 0) return;
       const curIdx = activeQueue.findIndex((tr) => tr.id === currentTrackId);
       const nextIdx = getNextTrackIndex(curIdx, activeQueue.length, {
@@ -290,7 +469,8 @@ export default function App() {
   );
 
   const handlePrev = useCallback(() => {
-    const activeQueue = queueTracks.length > 0 ? queueTracks : libraryTracks;
+    const all = queueTracks.length > 0 ? queueTracks : libraryTracks;
+    const activeQueue = all.filter((tr) => tr.available !== false);
     if (activeQueue.length === 0) return;
     if (currentTime > 3) {
       audioEngine.seek(0);
@@ -349,9 +529,22 @@ export default function App() {
       const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
       setDuration(dur);
       if (dur > 0 && currentTrackId) {
-        setLibraryTracks((prev) =>
-          prev.map((tr) => (tr.id === currentTrackId ? { ...tr, duration: dur } : tr))
-        );
+        setLibraryTracks((prev) => {
+          const updated = prev.map((tr) => (tr.id === currentTrackId ? { ...tr, duration: dur } : tr));
+          const matched = updated.find((tr) => tr.id === currentTrackId);
+          if (matched && isElectronDesktop() && window.epicDesktop && matched.filePath) {
+            window.epicDesktop
+              .saveTrackMetadata([{ key: matched.key, duration: dur }])
+              .catch(() => {});
+          }
+          if (matched && !matched.isSample) {
+            setTrackSnapshots((snapPrev) => ({
+              ...snapPrev,
+              [matched.key]: trackToSnapshot(matched),
+            }));
+          }
+          return updated;
+        });
       }
     };
     const onEnded = () => handleNextRef.current(true);
@@ -434,7 +627,7 @@ export default function App() {
       });
 
       if (replace) {
-        setQueueIds(incoming.map((tr) => tr.id));
+        setQueueIds(incoming.filter((tr) => tr.available !== false).map((tr) => tr.id));
         setCurrentTrackId(null);
         setCurrentTime(0);
         setDuration(0);
@@ -445,16 +638,47 @@ export default function App() {
       } else {
         setQueueIds((prev) => {
           const existing = new Set(prev);
-          return [...prev, ...incoming.filter((tr) => !existing.has(tr.id)).map((tr) => tr.id)];
+          return [
+            ...prev,
+            ...incoming
+              .filter((tr) => tr.available !== false && !existing.has(tr.id))
+              .map((tr) => tr.id),
+          ];
         });
       }
 
+      recordSnapshotsForTracks(incoming);
       showToast(t.toast.addedTracks(incoming.length));
     },
-    [showToast, t.toast]
+    [recordSnapshotsForTracks, showToast, t.toast]
   );
 
   const handleSelectFolder = useCallback(async () => {
+    if (isElectronDesktop() && window.epicDesktop) {
+      setIsScanning(true);
+      try {
+        const res = await window.epicDesktop.selectFolders();
+        if (!res.cancelled && res.tracks) {
+          setSavedFolders(res.folders || []);
+          const nextTracks = res.tracks.map(desktopRecordToTrack);
+          setLibraryTracks(nextTracks);
+          setQueueIds(nextTracks.filter((tr) => tr.available !== false).map((tr) => tr.id));
+          recordSnapshotsForTracks(nextTracks);
+          showToast(t.toast.addedTracks(nextTracks.filter((tr) => tr.available !== false).length));
+
+          hydrationCancelRef.current.cancelled = true;
+          const token = { cancelled: false };
+          hydrationCancelRef.current = token;
+          void hydrateDesktopTracksMetadata(nextTracks, applyDesktopMetadataPatches, token);
+        }
+      } catch {
+        showToast(t.toast.folderError, 'error');
+      } finally {
+        setIsScanning(false);
+      }
+      return;
+    }
+
     if (supportsDirectoryPicker()) {
       setIsScanning(true);
       try {
@@ -470,7 +694,58 @@ export default function App() {
     } else {
       folderInputRef.current?.click();
     }
-  }, [mergeLoadedTracks]);
+  }, [applyDesktopMetadataPatches, mergeLoadedTracks, recordSnapshotsForTracks, showToast, t.toast]);
+
+  const handleAddFiles = useCallback(async () => {
+    if (isElectronDesktop() && window.epicDesktop) {
+      setIsScanning(true);
+      try {
+        const res = await window.epicDesktop.addFiles();
+        if (!res.cancelled && res.tracks) {
+          setSavedFolders(res.folders || []);
+          const nextTracks = res.tracks.map(desktopRecordToTrack);
+          setLibraryTracks(nextTracks);
+          setQueueIds((prev) => {
+            const existing = new Set(prev);
+            return [
+              ...prev,
+              ...nextTracks
+                .filter((tr) => tr.available !== false && !existing.has(tr.id))
+                .map((tr) => tr.id),
+            ];
+          });
+          recordSnapshotsForTracks(nextTracks);
+          showToast(t.toast.addedTracks(nextTracks.filter((tr) => tr.available !== false).length));
+
+          hydrationCancelRef.current.cancelled = true;
+          const token = { cancelled: false };
+          hydrationCancelRef.current = token;
+          void hydrateDesktopTracksMetadata(nextTracks, applyDesktopMetadataPatches, token);
+        }
+      } catch {
+        showToast(t.toast.folderError, 'error');
+      } finally {
+        setIsScanning(false);
+      }
+      return;
+    }
+    filesInputRef.current?.click();
+  }, [applyDesktopMetadataPatches, recordSnapshotsForTracks, showToast, t.toast]);
+
+  const handleRemoveSavedFolder = useCallback(
+    async (folderPath: string) => {
+      if (!isElectronDesktop() || !window.epicDesktop) return;
+      const res = await window.epicDesktop.removeFolder(folderPath);
+      if (res) {
+        setSavedFolders(res.folders || []);
+        const nextTracks = (res.tracks || []).map(desktopRecordToTrack);
+        setLibraryTracks(nextTracks);
+        setQueueIds(nextTracks.filter((tr) => tr.available !== false).map((tr) => tr.id));
+        showToast(t.toast.folderRemoved);
+      }
+    },
+    [showToast, t.toast.folderRemoved]
+  );
 
   const handleFolderInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -703,8 +978,8 @@ export default function App() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Dynamic theme backdrop (Liquid Glass aurora / Matrix rain / Cyberpunk grid) */}
-      <ThemeBackground theme={prefs.theme} />
+      {/* Dynamic theme backdrop (respects Background Motion toggle) */}
+      <ThemeBackground theme={prefs.theme} motionEnabled={prefs.motionEnabled} />
 
       {/* Hidden inputs */}
       <input
@@ -801,7 +1076,7 @@ export default function App() {
         {/* Center Main Stage */}
         <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           {/* Top toolbar */}
-          <header className="relative z-20 shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[var(--border-subtle)] glass-panel">
+          <header className="relative z-30 shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[var(--border-subtle)] glass-panel">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <button
                 type="button"
@@ -840,63 +1115,16 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* Theme Switcher */}
-              <div className="relative" ref={themeMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setThemeMenuOpen((v) => !v)}
-                  aria-label={t.theme}
-                  aria-expanded={themeMenuOpen}
-                  title={t.theme}
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <IconPalette size={15} className="text-[var(--accent)] shrink-0" />
-                  <span className="hidden sm:inline">{t.themes[prefs.theme]}</span>
-                </button>
-
-                {themeMenuOpen && (
-                  <div
-                    role="menu"
-                    aria-label={t.theme}
-                    className="absolute end-0 top-10 z-40 w-44 glass-elevated rounded-xl py-1.5 overflow-hidden"
-                  >
-                    {THEME_OPTIONS.map((themeId) => {
-                      const active = prefs.theme === themeId;
-                      return (
-                        <button
-                          key={themeId}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          onClick={() => {
-                            setPrefs((p) => ({ ...p, theme: themeId }));
-                            setThemeMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-start cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                              : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                          }`}
-                        >
-                          <span>{t.themes[themeId]}</span>
-                          <span
-                            aria-hidden="true"
-                            className="w-3 h-3 rounded-full border border-white/25 shrink-0"
-                            style={{
-                              background:
-                                themeId === 'liquid-glass'
-                                  ? 'linear-gradient(135deg, #7dd3fc, #a78bfa)'
-                                  : themeId === 'matrix'
-                                    ? '#00ff41'
-                                    : 'linear-gradient(135deg, #00f0ff, #ff007f)',
-                            }}
-                          />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              {/* Grouped Theme Switcher + Motion/Blur toggles */}
+              <ThemeSwitcherMenu
+                theme={prefs.theme}
+                motionEnabled={prefs.motionEnabled}
+                blurEnabled={prefs.blurEnabled}
+                t={t}
+                onSelectTheme={(themeId: ThemeId) => setPrefs((p) => ({ ...p, theme: themeId }))}
+                onToggleMotion={() => setPrefs((p) => ({ ...p, motionEnabled: !p.motionEnabled }))}
+                onToggleBlur={() => setPrefs((p) => ({ ...p, blurEnabled: !p.blurEnabled }))}
+              />
 
               {/* Language switcher */}
               <div
@@ -1070,7 +1298,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => filesInputRef.current?.click()}
+                    onClick={() => void handleAddFiles()}
                     className="glass-card inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[var(--text-primary)] text-xs font-medium hover:bg-[var(--bg-hover)] transition-colors cursor-pointer whitespace-nowrap max-w-full"
                   >
                     <IconFilePlus size={15} className="shrink-0" />
@@ -1082,6 +1310,36 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {/* Persisted desktop folder strip (shown inside Electron when folders are saved) */}
+            {activeView.kind === 'library' && savedFolders.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {t.savedFoldersLabel}:
+                </span>
+                {savedFolders.map((dir) => {
+                  const base = dir.split(/[\\/]/).filter(Boolean).pop() || dir;
+                  return (
+                    <span
+                      key={dir}
+                      title={dir}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] max-w-[220px]"
+                    >
+                      <IconFolder size={12} className="text-[var(--accent)] shrink-0" />
+                      <span className="truncate"><bdi>{base}</bdi></span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveSavedFolder(dir)}
+                        aria-label={`${t.removeFolder} "${base}"`}
+                        className="p-0.5 rounded hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer shrink-0"
+                      >
+                        <IconClose size={11} />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Track list / Empty state */}
             <TrackList
@@ -1106,7 +1364,7 @@ export default function App() {
                 setModalState({ mode: 'create' });
               }}
               onSelectFolder={() => void handleSelectFolder()}
-              onAddFiles={() => filesInputRef.current?.click()}
+              onAddFiles={() => void handleAddFiles()}
               onLoadSamples={handleLoadSamples}
               onClearSearch={() => setSearchQuery('')}
             />
@@ -1249,6 +1507,15 @@ export default function App() {
           {toast.message}
         </div>
       )}
+      {/* Startup animated Splash Screen */}
+      <SplashScreen
+        visible={splashVisible}
+        exiting={splashExiting}
+        statusText={t[splashStatusKey]}
+        subtitle={t.splashSubtitle}
+        appName={t.appName}
+        progress={splashProgress}
+      />
     </div>
   );
 }

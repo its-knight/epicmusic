@@ -1,4 +1,4 @@
-import type { EqPresetId, Language, ThemeId } from '../types/music';
+import type { EqPresetId, Language, ThemeGroupId, ThemeId } from '../types/music';
 
 export interface Translations {
   appName: string;
@@ -24,7 +24,19 @@ export interface Translations {
   eqRangeLabel: string;
   presets: Record<EqPresetId, string>;
   theme: string;
+  themeGroups: Record<ThemeGroupId, string>;
   themes: Record<ThemeId, string>;
+  backgroundMotion: string;
+  glassBlur: string;
+  savedFoldersLabel: string;
+  removeFolder: string;
+  unavailableBadge: string;
+  unavailableNotice: (n: number) => string;
+  splashLoadingPrefs: string;
+  splashScanning: string;
+  splashRestoring: string;
+  splashReady: string;
+  splashSubtitle: string;
   noTracksTitle: string;
   noTracksSubtitle: string;
   noResultsTitle: string;
@@ -93,6 +105,8 @@ export interface Translations {
     addedTracks: (n: number) => string;
     noAudioFound: string;
     folderError: string;
+    folderRemoved: string;
+    trackUnavailable: string;
     playbackError: string;
     addedToPlaylist: (playlist: string) => string;
     alreadyInPlaylist: (playlist: string) => string;
@@ -146,11 +160,36 @@ const en: Translations = {
     custom: 'Custom',
   },
   theme: 'Theme',
+  themeGroups: {
+    glass: 'Glass & Light',
+    neon: 'Neon & Gaming',
+    chill: 'Chill',
+  },
   themes: {
     'liquid-glass': 'Liquid Glass',
-    matrix: 'Matrix',
+    'midnight-aurora': 'Midnight Aurora',
+    'frost-white': 'Frost White Glass',
+    matrix: 'Matrix Green',
     cyberpunk: 'Cyberpunk',
+    synthwave: 'Synthwave Sunset',
+    'crimson-viper': 'Crimson Viper',
+    'gold-obsidian': 'Gold & Obsidian',
+    'lofi-matcha': 'Lofi Matcha',
   },
+  backgroundMotion: 'Background Motion',
+  glassBlur: 'Glass Blur',
+  savedFoldersLabel: 'Saved Folders',
+  removeFolder: 'Remove folder',
+  unavailableBadge: 'Unavailable',
+  unavailableNotice: (n) =>
+    n === 1
+      ? '1 track file is currently unavailable or moved.'
+      : `${n} track files are currently unavailable or moved.`,
+  splashLoadingPrefs: 'Loading preferences...',
+  splashScanning: 'Scanning music library...',
+  splashRestoring: 'Restoring playlists & tracks...',
+  splashReady: 'Ready',
+  splashSubtitle: 'Offline Hi-Fi Audio Player',
   noTracksTitle: 'Your offline library is empty',
   noTracksSubtitle:
     'Pick a music folder to scan MP3, WAV, OGG, FLAC, M4A, and matching .lrc/.txt lyrics recursively, drop files here, or load sample tracks.',
@@ -223,6 +262,8 @@ const en: Translations = {
     addedTracks: (n) => (n === 1 ? 'Loaded 1 audio track' : `Loaded ${n} audio tracks`),
     noAudioFound: 'No supported audio files (.mp3, .wav, .ogg, .flac, .m4a) found.',
     folderError: 'Could not read the selected folder. Try Add Files instead.',
+    folderRemoved: 'Folder removed from library',
+    trackUnavailable: 'This file is missing or moved. Re-select its folder to relink.',
     playbackError: 'Could not play this audio file. The format may be unsupported.',
     addedToPlaylist: (playlist) => `Added to "${playlist}"`,
     alreadyInPlaylist: (playlist) => `Already in "${playlist}"`,
@@ -276,11 +317,33 @@ const fa: Translations = {
     custom: 'سفارشی',
   },
   theme: 'پوسته',
+  themeGroups: {
+    glass: 'شیشه‌ای و روشن',
+    neon: 'نئون و گیمینگ',
+    chill: 'آرامش‌بخش',
+  },
   themes: {
     'liquid-glass': 'شیشه‌ای',
+    'midnight-aurora': 'شفق نیمه‌شب',
+    'frost-white': 'شیشه سفید یخی',
     matrix: 'ماتریکس',
     cyberpunk: 'سایبرپانک',
+    synthwave: 'غروب سینث‌ویو',
+    'crimson-viper': 'افعی زرشکی',
+    'gold-obsidian': 'طلایی و آبسیدین',
+    'lofi-matcha': 'لو-فای ماچا',
   },
+  backgroundMotion: 'حرکت پس‌زمینه',
+  glassBlur: 'تاری شیشه (Blur)',
+  savedFoldersLabel: 'پوشه‌های ذخیره‌شده',
+  removeFolder: 'حذف پوشه',
+  unavailableBadge: 'ناموجود',
+  unavailableNotice: (n) => `${n} فایل صوتی جابه‌جا یا ناموجود شده است.`,
+  splashLoadingPrefs: 'در حال بارگذاری تنظیمات...',
+  splashScanning: 'در حال اسکن کتابخانه موسیقی...',
+  splashRestoring: 'در حال بازیابی لیست‌های پخش و آهنگ‌ها...',
+  splashReady: 'آماده پخش',
+  splashSubtitle: 'پخش‌کننده موسیقی آفلاین',
   noTracksTitle: 'کتابخانه آفلاین شما خالی است',
   noTracksSubtitle:
     'یک پوشه موسیقی انتخاب کنید تا فایل‌های MP3، WAV، OGG، FLAC، M4A و فایل‌های متن .lrc/.txt بارگذاری شوند، فایل‌ها را اینجا رها کنید یا نمونه‌ها را امتحان کنید.',
@@ -350,6 +413,8 @@ const fa: Translations = {
     addedTracks: (n) => `${n} فایل صوتی بارگذاری شد`,
     noAudioFound: 'هیچ فایل صوتی پشتیبانی‌شده (.mp3, .wav, .ogg, .flac, .m4a) پیدا نشد.',
     folderError: 'دسترسی به پوشه امکان‌پذیر نبود. لطفاً از «انتخاب فایل» استفاده کنید.',
+    folderRemoved: 'پوشه از کتابخانه حذف شد',
+    trackUnavailable: 'این فایل جابه‌جا یا حذف شده است. پوشه آن را دوباره انتخاب کنید.',
     playbackError: 'پخش این فایل ممکن نیست. ممکن است فرمت پشتیبانی نشود.',
     addedToPlaylist: (playlist) => `به لیست «${playlist}» اضافه شد`,
     alreadyInPlaylist: (playlist) => `قبلاً در لیست «${playlist}» موجود است`,
